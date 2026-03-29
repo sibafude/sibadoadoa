@@ -1,0 +1,1095 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DoorDoor Ultimate PC-88</title>
+    <style>
+        :root { --bg: #000; }
+        * { 
+            box-sizing: border-box; 
+            user-select: none; 
+            -webkit-user-select: none; 
+            -webkit-touch-callout: none;
+            touch-action: none; 
+        }
+        body {
+            margin: 0; padding: 0; background-color: #111;
+            display: flex; flex-direction: column; align-items: center;
+            justify-content: center; height: 100vh; overflow: hidden;
+            overscroll-behavior: none; 
+        }
+        #game-wrapper {
+            position: relative; display: flex; flex-direction: column;
+            align-items: center; width: 100%; max-width: 600px;
+        }
+        canvas {
+            background-color: var(--bg); width: 100%; max-width: 512px;
+            aspect-ratio: 16 / 21; image-rendering: pixelated;
+            border: 2px solid #555; box-shadow: 0 0 20px rgba(0, 0, 0, 0.8);
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-wrapper">
+    <canvas id="gameCanvas" width="256" height="336"></canvas>
+</div>
+
+<script>
+/**
+ * DoorDoor Ultimate PC-88 Edition Engine - Ladder & Game Over Update
+ */
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const PALETTE = {
+    'B': '#000000', 'W': '#FFFFFF', 'R': '#FF0000', 'G': '#00FF00',
+    'C': '#00FFFF', 'M': '#FF00FF', 'Y': '#FFFF00', 'b': '#2255FF', 'O': '#FFA500', 'g': '#888888'
+};
+
+function createSprite(lines) {
+    const c = document.createElement('canvas'); c.width = 16; c.height = 16;
+    const cx = c.getContext('2d');
+    for (let y = 0; y < 16; y++) {
+        for (let x = 0; x < 16; x++) {
+            let char = lines[y][x];
+            if (char && char !== ' ') { cx.fillStyle = PALETTE[char]; cx.fillRect(x, y, 1, 1); }
+        }
+    }
+    return c;
+}
+
+function flipSprite(sprite) {
+    const c = document.createElement('canvas'); c.width = 16; c.height = 16;
+    const cx = c.getContext('2d');
+    cx.translate(16, 0); cx.scale(-1, 1); cx.drawImage(sprite, 0, 0); return c;
+}
+
+const SPRITES = {
+    PLAYER_R_1: createSprite([
+        "                ", "     RRRRR      ", "    RRRRRRR     ", "  GGGGRRRRRRR   ",
+        "  GWWWWWWWWWW   ", "  WWBBBWWBBBw   ", "  WWWWWWWWWWW   ", "  WWWWWWWWWWW   ",
+        "   WWWWWWWWW    ", "    WWWWWWW     ", "   bbbb bbbb    ", "   bbbb bbbb    ",
+        "  bbbb   bbbb   ", "  bbbb   bbbb   ", "                ", "                "
+    ]),
+    PLAYER_R_2: createSprite([
+        "                ", "     RRRRR      ", "    RRRRRRR     ", "  GGGGRRRRRRR   ",
+        "  GWWWWWWWWWW   ", "  WWBBBWWBBBw   ", "  WWWWWWWWWWW   ", "  WWWWWWWWWWW   ",
+        "   WWWWWWWWW    ", "    WWWWWWW     ", "    bbbbbbb     ", "    bbbbbbb     ",
+        "     bbbbbb     ", "     bbbbbb     ", "                ", "                "
+    ]),
+    DOOR_CLOSED_R: createSprite([
+        " YYYYYYYYYYYYYY ", " YYYYYYYYYYYYYY ", " YYYYYYYYYYYYYY ", " YYYCCCCCCCCYYY ",
+        " YYYCCCCCCCCYYY ", " YYYCCCCCCCCYYY ", " YYYCCCCCCCCYYY ", " YYYYYYYYYYYYYY ",
+        " YYYYYYYYYYYYYY ", " YYYYYYYYYYBYYY ", " YYYYYYYYYYBYYY ", " YYYYYYYYYYYYYY ",
+        " YYYYYYYYYYYYYY ", " YYYYYYYYYYYYYY ", " YYYYYYYYYYYYYY ", " YYYYYYYYYYYYYY "
+    ]),
+    DOOR_OPEN: createSprite([
+        " YYYYYYYYYYYYYY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ",
+        " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ",
+        " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ",
+        " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ", " YYYYYYYYYYYYYY "
+    ]),
+    DOOR_TRAP: createSprite([
+        " YYYYYYYYYYYYYY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ",
+        " YBBBWWBBWWBBBY ", " YBBBWWBBWWBBBY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ",
+        " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ",
+        " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ", " YYYYYYYYYYYYYY "
+    ]),
+    DOOR_TRAP_L: createSprite([
+        " YYYYYYYYYYYYYY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ",
+        " YBBWWBBBWWBBBY ", " YBBWWBBBWWBBBY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ",
+        " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ",
+        " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ", " YYYYYYYYYYYYYY "
+    ]),
+    DOOR_TRAP_R: createSprite([
+        " YYYYYYYYYYYYYY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ",
+        " YBBBBWWBBWWBBY ", " YBBBBWWBBWWBBY ", " YBBBBBBBBBBBBY ", " YBBBBBBBBBBBBY ",
+        " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ",
+        " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ", " YBBYYYYYYYYYYY ", " YYYYYYYYYYYYYY "
+    ]),
+    BRICK: createSprite([ 
+        "W B W B W B W B ", " B W B W B W B W", "W B W B W B W B ", " B W B W B W B W",
+        "W B W B W B W B ", " B W B W B W B W", "W B W B W B W B ", " B W B W B W B W",
+        "                ", "                ", "                ", "                ",
+        "                ", "                ", "                ", "                "
+    ]),
+    LADDER: createSprite([
+        "   G        G   ", "   G        G   ", " GGGGGGGGGGGGGG ", "   G        G   ",
+        "   G        G   ", "   G        G   ", " GGGGGGGGGGGGGG ", "   G        G   ",
+        "   G        G   ", "   G        G   ", " GGGGGGGGGGGGGG ", "   G        G   ",
+        "   G        G   ", "   G        G   ", " GGGGGGGGGGGGGG ", "   G        G   "
+    ]),
+    LADDER_BOTTOM: createSprite([ // 下半分だけ描画されるハシゴ（途切れ防止用）
+        "                ", "                ", "                ", "                ",
+        "                ", "                ", "                ", "                ",
+        "   G        G   ", "   G        G   ", " GGGGGGGGGGGGGG ", "   G        G   ",
+        "   G        G   ", "   G        G   ", " GGGGGGGGGGGGGG ", "   G        G   "
+    ]),
+    ENEMY_1_1: createSprite([
+        "                ", "                ", "                ", "                ",
+        "                ", "     MMMMMM     ", "    MMMMMMMM    ", "   MMWWMMWWMM   ",
+        "   MMBBMMBBMM   ", "   MMMMMMMMMM   ", "  MMMMMMMMMMMM  ", "  MMMMMMMMMMMM  ",
+        "  MMMMMMMMMMMM  ", "  MMMMMMMMMMMM  ", "  M  MM  MM  M  ", "  M  M    M  M  "
+    ]),
+    ENEMY_1_2: createSprite([
+        "                ", "                ", "                ", "                ",
+        "                ", "     MMMMMM     ", "    MMMMMMMM    ", "   MMWWMMWWMM   ",
+        "   MMBBMMBBMM   ", "   MMMMMMMMMM   ", "  MMMMMMMMMMMM  ", "  MMMMMMMMMMMM  ",
+        "  MMMMMMMMMMMM  ", "  MMMMMMMMMMMM  ", "   MM  MM  MM   ", "   M   M   M    "
+    ]),
+    ENEMY_2_1: createSprite([
+        "                ", "                ", "                ", "                ",
+        "                ", "       CC       ", "      CCCC      ", "    CCCCCCCC    ",
+        "   CCCWWCCWWC   ", "   CCCBBCCBBC   ", "   CCCCCCCCCC   ", "   CCCCCCCCCC   ",
+        "    CCCCCCCC    ", "     C    C     ", "    CC    CC    ", "                "
+    ]),
+    ENEMY_2_2: createSprite([
+        "                ", "                ", "                ", "                ",
+        "                ", "       CC       ", "      CCCC      ", "    CCCCCCCC    ",
+        "   CCCWWCCWWC   ", "   CCCBBCCBBC   ", "   CCCCCCCCCC   ", "   CCCCCCCCCC   ",
+        "    CCCCCCCC    ", "      C  C      ", "      CC CC     ", "                "
+    ]),
+    ENEMY_3_1: createSprite([
+        "                ", "                ", "                ", "                ",
+        "                ", "                ", "       GG       ", "      GGGG      ",
+        "     GGGGGG     ", "    GGGGGGGG    ", "    GGWWGGWW    ", "    GGBBGGBB    ",
+        "    GGGGGGGG    ", "    GGGGGGGG    ", "     GGGGGG     ", "                "
+    ]),
+    ENEMY_3_2: createSprite([
+        "                ", "                ", "                ", "                ",
+        "                ", "                ", "       GG       ", "      GGGG      ",
+        "     GGGGGG     ", "    GGGGGGGG    ", "    GGWWGGWW    ", "    GGBBGGBB    ",
+        "    GGGGGGGG    ", "    GGGGGGGG    ", "    G G  G G    ", "                "
+    ]),
+    ENEMY_4_1: createSprite([
+        "                ", "                ", "                ", "                ",
+        "                ", "                ", "    WW  WW      ", "    BB  BB      ",
+        "    WW  WW      ", "    OO  OO      ", "   OOOOOOOO     ", "  OOOOOOOOOO    ",
+        "  OOOOOOOOOO    ", "  O OOOOOO O    ", "   OOOOOOOO     ", "                "
+    ]),
+    ENEMY_4_2: createSprite([
+        "                ", "                ", "                ", "                ",
+        "                ", "                ", "     WW  WW     ", "     BB  BB     ",
+        "     WW  WW     ", "     OO  OO     ", "    OOOOOOOO    ", "   OOOOOOOOOO   ",
+        "   OOOOOOOOOO   ", "   O OOOOOO O   ", "    OOOOOOOO    ", "                "
+    ]),
+    TACK: createSprite([
+        "                ", "                ", "                ", "                ",
+        "                ", "                ", "                ", "                ",
+        "                ", "                ", "       R        ", "       R        ",
+        "       R        ", "       R        ", "    RRRRRRR     ", "                "
+    ]),
+    FRUIT_1: createSprite([
+        "                ", "                ", "                ", "                ",
+        "                ", "                ", "      G         ", "     G G        ",
+        "    G   G       ", "   G     G      ", "  RR     RR     ", " RRRR   RRRR    ",
+        " RRRR   RRRR    ", "  RR     RR     ", "                ", "                "
+    ]),
+    FRUIT_2: createSprite([
+        "                ", "                ", "                ", "                ",
+        "                ", "       G        ", "      GGG       ", "     RRRRR      ",
+        "    RWRWRWR     ", "    RRWRWRR     ", "     RRRRR      ", "      RRR       ",
+        "       R        ", "                ", "                ", "                "
+    ])
+};
+SPRITES.PLAYER_L_1 = flipSprite(SPRITES.PLAYER_R_1);
+SPRITES.PLAYER_L_2 = flipSprite(SPRITES.PLAYER_R_2);
+SPRITES.DOOR_CLOSED_L = flipSprite(SPRITES.DOOR_CLOSED_R);
+
+// --- サウンドシステム ---
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function playSound(type) {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    
+    if (type === 'clear') {
+        const notes = [[523.25, 0, 0.15], [659.25, 0.15, 0.15], [783.99, 0.3, 0.15], [1046.50, 0.45, 0.4]];
+        notes.forEach(n => {
+            let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+            osc.type = 'square'; osc.frequency.value = n[0];
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            let t = audioCtx.currentTime + n[1];
+            gain.gain.setValueAtTime(0.1, t); gain.gain.linearRampToValueAtTime(0, t + n[2]);
+            osc.start(t); osc.stop(t + n[2]);
+        });
+        return;
+    }
+
+    const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    
+    if (type === 'door') {
+        osc.type = 'square'; osc.frequency.setValueAtTime(140, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(70, audioCtx.currentTime + 0.1);
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime); gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.1);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+    } else if (type === 'jump') {
+        osc.type = 'triangle'; osc.frequency.setValueAtTime(450, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(700, audioCtx.currentTime + 0.15);
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime); gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.15);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.15);
+    } else if (type === 'trap') {
+        osc.type = 'sawtooth'; osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+        osc.frequency.linearRampToValueAtTime(600, audioCtx.currentTime + 0.2);
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime); gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.2);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.2);
+    } else if (type === 'kill') {
+        osc.type = 'square'; osc.frequency.setValueAtTime(900, audioCtx.currentTime);
+        osc.frequency.linearRampToValueAtTime(100, audioCtx.currentTime + 0.4);
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime); gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.4);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.4);
+    } else if (type === 'miss' || type === 'tack') {
+        osc.type = 'sawtooth'; osc.frequency.setValueAtTime(200, audioCtx.currentTime);
+        osc.frequency.linearRampToValueAtTime(50, audioCtx.currentTime + 0.6);
+        gain.gain.setValueAtTime(0.15, audioCtx.currentTime); gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.6);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.6);
+    } else if (type === 'appear') {
+        osc.type = 'triangle'; osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(600, audioCtx.currentTime + 0.1);
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime); gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.1);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+    } else if (type === 'fruit') {
+        osc.type = 'square'; osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+        osc.frequency.setValueAtTime(800, audioCtx.currentTime + 0.1);
+        gain.gain.setValueAtTime(0.1, audioCtx.currentTime); gain.gain.linearRampToValueAtTime(0, audioCtx.currentTime + 0.2);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.2);
+    }
+}
+
+const BGM_NOTES = [
+    [261.63, 0.15], [329.63, 0.15], [392.00, 0.15], [523.25, 0.15], [392.00, 0.15], [329.63, 0.15], [261.63, 0.30],
+    [220.00, 0.15], [261.63, 0.15], [329.63, 0.15], [440.00, 0.15], [329.63, 0.15], [261.63, 0.15], [220.00, 0.30],
+    [174.61, 0.15], [220.00, 0.15], [261.63, 0.15], [349.23, 0.15], [261.63, 0.15], [220.00, 0.15], [174.61, 0.30],
+    [196.00, 0.15], [246.94, 0.15], [293.66, 0.15], [392.00, 0.15], [293.66, 0.15], [246.94, 0.15], [196.00, 0.30],
+    [261.63, 0.15], [329.63, 0.15], [392.00, 0.15], [523.25, 0.30], [392.00, 0.30], [0, 0.15],
+    [220.00, 0.15], [261.63, 0.15], [329.63, 0.15], [440.00, 0.30], [329.63, 0.30], [0, 0.15],
+    [349.23, 0.15], [329.63, 0.15], [293.66, 0.15], [261.63, 0.15], [246.94, 0.15], [220.00, 0.15], [196.00, 0.30],
+    [196.00, 0.15], [196.00, 0.15], [246.94, 0.15], [246.94, 0.15], [293.66, 0.30], [392.00, 0.30]
+];
+let bgmIndex = 0, nextBgmTime = 0, bgmEnabled = false;
+
+function updateBGM() {
+    if (gameState !== 'PLAY') { bgmEnabled = false; return; }
+    if (!bgmEnabled) { bgmEnabled = true; nextBgmTime = audioCtx.currentTime + 0.1; }
+    
+    while (nextBgmTime < audioCtx.currentTime + 0.15) {
+        let note = BGM_NOTES[bgmIndex];
+        let freq = note[0], duration = note[1];
+        if (freq > 0) {
+            let osc = audioCtx.createOscillator(); let gain = audioCtx.createGain();
+            osc.type = 'square'; osc.frequency.value = freq;
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            gain.gain.setValueAtTime(0.03, nextBgmTime); 
+            gain.gain.linearRampToValueAtTime(0.001, nextBgmTime + duration - 0.01);
+            osc.start(nextBgmTime); osc.stop(nextBgmTime + duration);
+        }
+        nextBgmTime += duration;
+        bgmIndex = (bgmIndex + 1) % BGM_NOTES.length;
+    }
+}
+
+// --- 入力システム ---
+const keys = { up: false, down: false, left: false, right: false, action: false };
+let prevAction = false;
+let swipe = { active: false, startX: 0, startY: 0, curX: 0, curY: 0, pointerId: null };
+let pointers = {}; 
+
+function getCanvasPos(clientX, clientY) {
+    let rect = canvas.getBoundingClientRect();
+    let scaleX = canvas.width / rect.width;
+    let scaleY = canvas.height / rect.height;
+    return { x: (clientX - rect.left) * scaleX, y: (clientY - rect.top) * scaleY };
+}
+
+const preventTouch = (e) => { e.preventDefault(); };
+window.addEventListener('touchstart', preventTouch, { passive: false });
+window.addEventListener('touchmove', preventTouch, { passive: false });
+window.addEventListener('touchend', preventTouch, { passive: false });
+window.addEventListener('contextmenu', preventTouch, { passive: false });
+
+window.addEventListener('pointerdown', e => {
+    let pos = getCanvasPos(e.clientX, e.clientY);
+
+    if (gameState === 'TITLE' || gameState === 'OVER') {
+        keys.action = true; return;
+    }
+
+    if (pos.x > 220 && pos.y < 20) {
+        if (gameState === 'PLAY') {
+            gameState = 'PAUSE'; if(audioCtx.state === 'running') audioCtx.suspend(); return;
+        } else if (gameState === 'PAUSE') {
+            gameState = 'PLAY'; if(audioCtx.state === 'suspended') audioCtx.resume(); return;
+        }
+    }
+
+    if (gameState !== 'PLAY') return;
+
+    if (e.clientX > window.innerWidth / 2 && e.clientY > window.innerHeight / 2) {
+        pointers[e.pointerId] = { type: 'jump' }; keys.action = true;
+    } else {
+        pointers[e.pointerId] = { type: 'joystick' };
+        swipe.active = true;
+        swipe.startX = e.clientX; swipe.startY = e.clientY;
+        swipe.curX = e.clientX; swipe.curY = e.clientY;
+        swipe.pointerId = e.pointerId;
+    }
+}, { passive: false });
+
+window.addEventListener('pointermove', e => {
+    let p = pointers[e.pointerId];
+    if (p && p.type === 'joystick') {
+        swipe.curX = e.clientX; swipe.curY = e.clientY;
+        let dx = swipe.curX - swipe.startX; let dy = swipe.curY - swipe.startY;
+        let dist = Math.sqrt(dx*dx + dy*dy);
+        
+        if (dist > 20) { 
+            if (Math.abs(dx) > Math.abs(dy)) {
+                if (dx > 0) { keys.right = true; keys.left = false; keys.up = false; keys.down = false; }
+                else { keys.left = true; keys.right = false; keys.up = false; keys.down = false; }
+            } else {
+                if (dy > 0) { keys.down = true; keys.up = false; keys.left = false; keys.right = false; }
+                else { keys.up = true; keys.down = false; keys.left = false; keys.right = false; }
+            }
+        } else {
+            keys.up = keys.down = keys.left = keys.right = false;
+        }
+    }
+}, { passive: false });
+
+const endPointer = e => {
+    let p = pointers[e.pointerId];
+    if (p) {
+        if (p.type === 'jump') { keys.action = false; } 
+        else if (p.type === 'joystick') {
+            swipe.active = false; keys.up = keys.down = keys.left = keys.right = false; swipe.pointerId = null;
+        }
+        delete pointers[e.pointerId];
+    }
+};
+
+window.addEventListener('pointerup', endPointer, { passive: false });
+window.addEventListener('pointercancel', endPointer, { passive: false });
+
+window.addEventListener('keydown', e => {
+    if(e.key === 'ArrowUp') keys.up = true;
+    if(e.key === 'ArrowDown') keys.down = true;
+    if(e.key === 'ArrowLeft') keys.left = true;
+    if(e.key === 'ArrowRight') keys.right = true;
+    if(e.key === ' ' || e.key === 'Enter') keys.action = true;
+    if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+});
+window.addEventListener('keyup', e => {
+    if(e.key === 'ArrowUp') keys.up = false;
+    if(e.key === 'ArrowDown') keys.down = false;
+    if(e.key === 'ArrowLeft') keys.left = false;
+    if(e.key === 'ArrowRight') keys.right = false;
+    if(e.key === ' ' || e.key === 'Enter') keys.action = false;
+});
+
+// --- マップデータ ---
+const STAGES = [
+  [ // ステージ1
+    "################", // y=0 天井
+    "                ", // y=1
+    "   1  ]   2     ", // y=2 (1階) 
+    "#######H########", // y=3 (1階床) 
+    "       H        ", // y=4 
+    "   [   H 3   1  ", // y=5 (2階) 
+    " ######H###H####", // y=6 (2階床) 
+    "           H    ", // y=7 
+    "   2 ^     H] F4", // y=8 (3階) 
+    "########H##H### ", // y=9 (3階床) 
+    "        H       ", // y=10
+    "   [    H    ^  ", // y=11 (4階) 
+    " ####H##H#######", // y=12 (4階床) 
+    "     H          ", // y=13
+    "  1 ]H     3    ", // y=14 (5階) 
+    "#####H######H###", // y=15 (5階床) 
+    "            H   ", // y=16
+    " C          H[  ", // y=17 (6階) 
+    "################"  // y=18
+  ],
+  [ // ステージ2
+    "################",
+    "                ",
+    "  1    ] 2   4  ",
+    "#####H##########",
+    "     H          ",
+    "   [ H   3  1   ",
+    "#####H#####H### ",
+    "           H    ",
+    "  2 ^      H]F4 ",
+    " ######H###H####",
+    "       H        ",
+    "   [   H   ^    ",
+    "###H###H########",
+    "   H            ",
+    " 1 H]      3    ",
+    "###H######H#####",
+    "          H     ",
+    " C        H  [  ",
+    "################" 
+  ]
+];
+
+// --- ゲームシステム ---
+const TILE = 16, UI_OFFSET = 32;
+let mapData = [], player, enemies = [], doors = [], tacks = [];
+let fruitData = { active: false, tx: 0, ty: 0, type: 0, timer: 400, life: 800, taken: false };
+let scoreEffects = []; 
+let score = 0, highScore = 1000, currentStage = 0; 
+let lives = 2; 
+let gameState = 'TITLE'; 
+let globalTick = 0;
+let diffMult = 1.0; 
+
+function isFloor(tx, ty) {
+    if(ty < 0 || ty >= mapData.length || tx < 0 || tx >= 16) return false;
+    return mapData[ty][tx] === '#' || mapData[ty][tx] === 'H';
+}
+function isWall(tx, ty) {
+    if(ty < 0 || ty >= mapData.length) return true;
+    if(tx < 0 || tx >= 16) return false;
+    return mapData[ty][tx] === '#';
+}
+function getLadder(tx, ty) {
+    if(ty < 0 || ty >= mapData.length || tx < 0 || tx >= 16) return false;
+    return mapData[ty][tx] === 'H';
+}
+
+function addScoreEffect(x, y, value) {
+    scoreEffects.push({ x: x, y: y, text: `+${value}`, life: 60 });
+}
+
+class Door {
+    constructor(tx, ty, type) {
+        this.tx = tx; this.ty = ty; this.type = type;
+        this.state = 0; this.trapTimer = 0; this.trapped = [];
+    }
+    open() {
+        if (this.state === 0) { this.state = 1; playSound('door'); }
+    }
+    close() {
+        if (this.state === 1) { this.state = 0; playSound('door'); }
+        else if (this.state === 2) {
+            this.state = 0; playSound('kill');
+            let addedScore = 100 * Math.pow(2, this.trapped.length - 1);
+            score += addedScore;
+            if(score > highScore) highScore = score;
+            
+            addScoreEffect(this.tx * TILE, this.ty * TILE - 8, addedScore);
+
+            this.trapped.forEach(e => {
+                let idx = enemies.indexOf(e);
+                if (idx > -1) enemies.splice(idx, 1);
+            });
+            this.trapped = []; checkClear();
+        }
+    }
+    update() {
+        if (this.state === 2) {
+            this.trapTimer--;
+            if (this.trapTimer <= 0) {
+                this.state = 1; 
+                this.trapped.forEach(e => { 
+                    e.state = 'WALK'; e.alive = true; e.ignoreDoorTimer = 60;
+                    e.speed = e.baseSpeed * diffMult * 1.5; 
+                });
+                this.trapped = []; playSound('door');
+            }
+        }
+    }
+    draw(ctx) {
+        let x = this.tx * TILE, y = this.ty * TILE + UI_OFFSET;
+        if (this.state === 0) ctx.drawImage(this.type === 'LEFT' ? SPRITES.DOOR_CLOSED_L : SPRITES.DOOR_CLOSED_R, x, y);
+        else if (this.state === 1) ctx.drawImage(SPRITES.DOOR_OPEN, x, y);
+        else if (this.state === 2) {
+            if (this.trapTimer < 120) {
+                let frame = Math.floor(globalTick / 10) % 2;
+                ctx.drawImage(frame === 0 ? SPRITES.DOOR_TRAP_L : SPRITES.DOOR_TRAP_R, x, y);
+            } else {
+                ctx.drawImage(SPRITES.DOOR_TRAP, x, y);
+            }
+        }
+    }
+}
+
+class Player {
+    constructor(x, y) {
+        this.x = x; this.y = y; this.state = 'WALK';
+        this.dirX = 1; this.speed = 1.3; this.animStep = 0;
+        this.isJumping = false; this.vy = 0;
+        this.vx = 0; 
+        this.prevCx = x + 8;
+    }
+    
+    update() {
+        if (gameState !== 'PLAY') return;
+
+        this.x = Math.max(0, Math.min(this.x, 256 - 16));
+
+        let ty = Math.floor((this.y + 8) / TILE);
+        let cx = this.x + 8;
+        let moving = false;
+
+        if (fruitData.active && !fruitData.taken) {
+            let fCx = fruitData.tx * TILE + 8, fCy = fruitData.ty * TILE + 8;
+            if (Math.abs(cx - fCx) < 12 && Math.abs((this.y + 8) - fCy) < 12) {
+                fruitData.active = false; fruitData.taken = true;
+                score += 500; if (score > highScore) highScore = score;
+                addScoreEffect(fruitData.tx * TILE, fruitData.ty * TILE - 8, 500);
+                playSound('fruit');
+            }
+        }
+
+        if (this.state === 'WALK' && !this.isJumping) {
+            let txLeft = Math.floor((this.x + 4) / TILE);
+            let txRight = Math.floor((this.x + 11) / TILE);
+            let tyFoot = Math.floor((this.y + 16) / TILE);
+            
+            if (!isFloor(txLeft, tyFoot) && !isFloor(txRight, tyFoot)) {
+                this.isJumping = true;
+                this.vy = 0; 
+                this.vx = (keys.left ? -1 : (keys.right ? 1 : 0)) * 0.8; 
+            } else {
+                doors.forEach(d => {
+                    if (d.ty === ty) {
+                        let dcx = d.tx * TILE + 8;
+                        if (this.prevCx <= dcx && cx > dcx) {
+                            if (d.type === 'LEFT') d.open(); else if (d.type === 'RIGHT') d.close();
+                        }
+                        if (this.prevCx >= dcx && cx < dcx) {
+                            if (d.type === 'RIGHT') d.open(); else if (d.type === 'LEFT') d.close();
+                        }
+                    }
+                });
+            }
+        }
+        this.prevCx = cx;
+
+        if (this.isJumping) {
+            if (keys.left) this.vx = Math.max(this.vx - 0.2, -1.6);
+            else if (keys.right) this.vx = Math.min(this.vx + 0.2, 1.6);
+            else this.vx *= 0.8;
+
+            let nextX = this.x + this.vx;
+            nextX = Math.max(0, Math.min(nextX, 256 - 16));
+
+            let tyMid = Math.floor((this.y + 8) / TILE); 
+            let tyFoot = Math.floor((this.y + 14) / TILE);
+            let txLeft = Math.floor((nextX + 4) / TILE);
+            let txRight = Math.floor((nextX + 11) / TILE);
+
+            if (!isWall(txLeft, tyMid) && !isWall(txRight, tyMid) && 
+                !isWall(txLeft, tyFoot) && !isWall(txRight, tyFoot)) {
+                this.x = nextX;
+            } else { this.vx = 0; }
+
+            this.y += this.vy;
+            this.vy += 0.4; 
+
+            if (this.vy > 0) { 
+                let cTx = Math.floor((this.x + 8) / TILE);
+                let footY = this.y + 15, footTy = Math.floor(footY / TILE);
+                if (isFloor(cTx, footTy + 1) && footY >= footTy * TILE) {
+                    if (!isWall(cTx, footTy)) {
+                        this.y = footTy * TILE; this.isJumping = false; this.vy = 0; this.vx = 0;
+                    }
+                }
+            }
+        } 
+        else if (this.state === 'WALK') {
+            let tx = Math.floor((this.x + 8) / TILE);
+            
+            if (keys.left) { this.dirX = -1; moving = true; if (!isWall(Math.floor((this.x+2)/TILE), ty)) this.x -= this.speed; }
+            else if (keys.right) { this.dirX = 1; moving = true; if (!isWall(Math.floor((this.x+13)/TILE), ty)) this.x += this.speed; }
+
+            let snapTx = Math.floor((this.x + 8) / TILE); 
+            let ladderX = snapTx * TILE;
+            let canClimbX = Math.abs(this.x - ladderX) < 6;
+
+            if (keys.up && getLadder(snapTx, ty) && canClimbX) { 
+                this.x = ladderX; this.state = 'CLIMB'; this.y -= this.speed; 
+            }
+            else if (keys.down && getLadder(snapTx, ty + 1) && canClimbX) { 
+                this.x = ladderX; this.state = 'CLIMB'; this.y += this.speed; 
+            }
+            
+            let hitTack = tacks.findIndex(t => t.tx === tx && t.ty === ty);
+            if (hitTack !== -1) {
+                playSound('tack'); tacks.splice(hitTack, 1); playerMiss();
+            }
+
+        } else if (this.state === 'CLIMB') {
+            moving = true;
+            let currentTx = Math.floor((this.x + 8) / TILE);
+            
+            if (keys.up) {
+                this.y -= this.speed;
+                let midTy = Math.floor((this.y + 8) / TILE);
+                
+                if (!getLadder(currentTx, midTy)) {
+                    let floorY = midTy * TILE;
+                    if (this.y <= floorY) {
+                        this.y = floorY; this.state = 'WALK';
+                    }
+                } else if (keys.left || keys.right) {
+                    let targetY = Math.round(this.y / TILE) * TILE;
+                    if (Math.abs(this.y - targetY) <= this.speed) {
+                        let tyAtTarget = Math.floor(targetY / TILE);
+                        let canDropLeft = keys.left && isFloor(currentTx - 1, tyAtTarget + 1) && !isWall(currentTx - 1, tyAtTarget);
+                        let canDropRight = keys.right && isFloor(currentTx + 1, tyAtTarget + 1) && !isWall(currentTx + 1, tyAtTarget);
+                        let canDropCenter = isFloor(currentTx, tyAtTarget + 1);
+                        if (canDropLeft || canDropRight || canDropCenter) {
+                            this.y = targetY; this.state = 'WALK';
+                        }
+                    }
+                }
+            } else if (keys.down) {
+                this.y += this.speed;
+                let footTy = Math.floor((this.y + 16) / TILE);
+                
+                if (!getLadder(currentTx, footTy) && isWall(currentTx, footTy)) {
+                    let floorY = (footTy - 1) * TILE;
+                    if (this.y >= floorY) {
+                        this.y = floorY; this.state = 'WALK';
+                    }
+                } else if (keys.left || keys.right) {
+                    let targetY = Math.round(this.y / TILE) * TILE;
+                    if (Math.abs(this.y - targetY) <= this.speed) {
+                        let tyAtTarget = Math.floor(targetY / TILE);
+                        let canDropLeft = keys.left && isFloor(currentTx - 1, tyAtTarget + 1) && !isWall(currentTx - 1, tyAtTarget);
+                        let canDropRight = keys.right && isFloor(currentTx + 1, tyAtTarget + 1) && !isWall(currentTx + 1, tyAtTarget);
+                        let canDropCenter = isFloor(currentTx, tyAtTarget + 1);
+                        if (canDropLeft || canDropRight || canDropCenter) {
+                            this.y = targetY; this.state = 'WALK';
+                        }
+                    }
+                }
+            }
+        }
+
+        if (moving || this.isJumping) this.animStep += 0.15;
+
+        if (keys.action && !prevAction) {
+            if (!this.isJumping && this.state === 'WALK') {
+                this.isJumping = true; this.vy = -4.0; 
+                if (keys.left) { this.vx = -1.6; this.dirX = -1; } 
+                else if (keys.right) { this.vx = 1.6; this.dirX = 1; } 
+                else { this.vx = 0; }
+                playSound('jump');
+            }
+        }
+        prevAction = keys.action;
+    }
+    
+    draw(ctx) {
+        if (gameState === 'MISS') return;
+        let sprite; let isWalk2 = Math.floor(this.animStep) % 2 === 0;
+        if (this.dirX === 1) sprite = isWalk2 ? SPRITES.PLAYER_R_1 : SPRITES.PLAYER_R_2;
+        else sprite = isWalk2 ? SPRITES.PLAYER_L_1 : SPRITES.PLAYER_L_2;
+        ctx.drawImage(sprite, this.x, this.y + UI_OFFSET);
+    }
+}
+
+class Enemy {
+    constructor(x, y, type) {
+        this.initX = x; this.initY = y;
+        this.x = x; this.y = y; this.type = type; this.state = 'WALK';
+        this.dirX = 1; this.dirY = 0; this.vy = 0;
+        
+        let speeds = { '1': 0.4, '2': 0.5, '3': 0.45, '4': 0.7 };
+        this.baseSpeed = speeds[type] || 0.4;
+        this.speed = this.baseSpeed * diffMult;
+        
+        this.alive = true; this.animStep = Math.random() * 10;
+        this.ignoreDoorTimer = 0;
+    }
+    resetPos() {
+        this.x = this.initX; this.y = this.initY;
+        this.state = 'WALK'; this.alive = true; this.dirX = 1; this.dirY = 0; this.vy = 0;
+        this.speed = this.baseSpeed * diffMult; 
+        this.ignoreDoorTimer = 0;
+    }
+    align() { this.x = Math.round(this.x/TILE)*TILE; }
+    
+    update() {
+        if (!this.alive || this.state === 'TRAPPED' || gameState !== 'PLAY') return;
+        this.animStep += 0.1 * diffMult;
+
+        this.x = Math.max(0, Math.min(this.x, 256 - 16));
+
+        let tx = Math.floor((this.x + 8) / TILE), ty = Math.floor((this.y + 8) / TILE);
+
+        if (this.ignoreDoorTimer > 0) this.ignoreDoorTimer--;
+
+        if (this.state === 'WALK' && Math.abs(this.x % TILE) < 1.5 && this.ignoreDoorTimer <= 0) {
+            let door = doors.find(d => d.tx === tx && d.ty === ty && d.state >= 1);
+            if (door) {
+                this.align(); this.state = 'TRAPPED'; this.alive = false;
+                door.state = 2; door.trapTimer = 300;
+                door.trapped.push(this);
+                playSound('trap'); return;
+            }
+        }
+
+        if (this.state === 'WALK') {
+            let tyFoot = Math.floor((this.y + 16) / TILE);
+            let txLeft = Math.floor((this.x + 4) / TILE);
+            let txRight = Math.floor((this.x + 11) / TILE);
+
+            if (!isFloor(txLeft, tyFoot) && !isFloor(txRight, tyFoot)) {
+                this.state = 'FALL';
+                this.vy = 0;
+            } else {
+                let ntx = Math.floor((this.x + (this.dirX>0?14:1) + this.dirX*this.speed) / TILE);
+                let hitWall = isWall(ntx, ty);
+                
+                if (this.x <= 0 && this.dirX < 0 && isFloor(0, tyFoot)) hitWall = true;
+                if (this.x >= 256 - 16 && this.dirX > 0 && isFloor(15, tyFoot)) hitWall = true;
+
+                if (this.type === '3' && Math.abs(this.x % TILE) < 1.5) {
+                    if (Math.random() < 0.3) {
+                        if (player.x < this.x && !isWall(Math.floor((this.x-1)/TILE), ty)) this.dirX = -1;
+                        else if (player.x > this.x && !isWall(Math.floor((this.x+16)/TILE), ty)) this.dirX = 1;
+                    }
+                } else if (this.type === '4') {
+                    if (Math.random() < 0.005) hitWall = true;
+                }
+
+                if (hitWall) this.dirX *= -1;
+                else this.x += this.dirX * this.speed;
+
+                if (Math.abs(this.x % TILE) < 1.5) { 
+                    let pTy = Math.floor((player.y + 8) / TILE);
+                    if (this.type === '2') {
+                        if (pTy < ty && getLadder(tx, ty)) { this.align(); this.state = 'CLIMB'; this.dirY = -1; }
+                        else if (pTy > ty && getLadder(tx, ty + 1)) { this.align(); this.state = 'CLIMB'; this.dirY = 1; }
+                    } else if (this.type === '4' || this.type === '3') {
+                        if (getLadder(tx, ty) && Math.random() < 0.05) { this.align(); this.state = 'CLIMB'; this.dirY = -1; }
+                        else if (getLadder(tx, ty + 1) && Math.random() < 0.05) { this.align(); this.state = 'CLIMB'; this.dirY = 1; }
+                    }
+                }
+            }
+        } else if (this.state === 'FALL') {
+            this.vy += 0.4;
+            this.y += this.vy;
+            
+            let cTx = Math.floor((this.x + 8) / TILE);
+            let footY = this.y + 15, footTy = Math.floor(footY / TILE);
+            
+            if (this.vy > 0 && isFloor(cTx, footTy + 1) && footY >= footTy * TILE) {
+                if (!isWall(cTx, footTy)) {
+                    this.y = footTy * TILE;
+                    this.state = 'WALK';
+                    this.vy = 0;
+                    this.dirX = player.x > this.x ? 1 : -1;
+                }
+            }
+        } else if (this.state === 'CLIMB') {
+            this.y += this.dirY * this.speed;
+            let currentTx = Math.floor((this.x + 8) / TILE);
+
+            if (this.dirY === -1) { 
+                let midTy = Math.floor((this.y + 8) / TILE);
+                if (!getLadder(currentTx, midTy)) {
+                    let floorY = midTy * TILE;
+                    if (this.y <= floorY) {
+                        this.y = floorY; this.state = 'WALK'; this.dirX = player.x > this.x ? 1 : -1;
+                    }
+                } else {
+                    let currentTy = Math.floor(this.y / TILE);
+                    let pTy = Math.floor(player.y / TILE);
+                    if (currentTy === pTy && isFloor(currentTx, currentTy + 1) && Math.abs(this.y - currentTy * TILE) <= this.speed) {
+                        this.y = currentTy * TILE; this.state = 'WALK'; this.dirX = player.x > this.x ? 1 : -1;
+                    }
+                }
+            } else { 
+                let footTy = Math.floor((this.y + 16) / TILE);
+                if (!getLadder(currentTx, footTy) && isWall(currentTx, footTy)) {
+                    let floorY = (footTy - 1) * TILE;
+                    if (this.y >= floorY) {
+                        this.y = floorY; this.state = 'WALK'; this.dirX = player.x > this.x ? 1 : -1;
+                    }
+                } else {
+                    let currentTy = Math.floor(this.y / TILE);
+                    let pTy = Math.floor(player.y / TILE);
+                    if (currentTy === pTy && isFloor(currentTx, currentTy + 1) && Math.abs(this.y - currentTy * TILE) <= this.speed) {
+                        this.y = currentTy * TILE; this.state = 'WALK'; this.dirX = player.x > this.x ? 1 : -1;
+                    }
+                }
+            }
+        }
+
+        if (this.alive && this.state !== 'TRAPPED') {
+            let pRect = { left: player.x + 4, right: player.x + 12, top: player.y + 4, bottom: player.y + 16 };
+            let eRect = { left: this.x + 4, right: this.x + 12, top: this.y + 8, bottom: this.y + 16 };
+
+            if (pRect.right > eRect.left && pRect.left < eRect.right &&
+                pRect.bottom > eRect.top && pRect.top < eRect.bottom) {
+                playerMiss();
+            }
+        }
+    }
+    draw(ctx) {
+        if (!this.alive || this.state === 'TRAPPED') return;
+        let sp1, sp2;
+        if (this.type === '1') { sp1 = SPRITES.ENEMY_1_1; sp2 = SPRITES.ENEMY_1_2; }
+        else if (this.type === '2') { sp1 = SPRITES.ENEMY_2_1; sp2 = SPRITES.ENEMY_2_2; }
+        else if (this.type === '3') { sp1 = SPRITES.ENEMY_3_1; sp2 = SPRITES.ENEMY_3_2; }
+        else { sp1 = SPRITES.ENEMY_4_1; sp2 = SPRITES.ENEMY_4_2; }
+        ctx.drawImage(Math.floor(this.animStep) % 2 === 0 ? sp1 : sp2, this.x, this.y + UI_OFFSET);
+    }
+}
+
+function loadStage(idx, isClear = false) {
+    if (idx >= STAGES.length) idx = 0;
+    currentStage = idx; let m = STAGES[idx];
+    
+    diffMult = 1.0 + (currentStage * 0.15); 
+    
+    mapData = []; enemies = []; doors = []; tacks = []; scoreEffects = [];
+    fruitData = { active: false, tx: 0, ty: 0, type: currentStage % 2, timer: 500, life: 800, taken: false };
+    if (!isClear) { score = 0; lives = 2; }
+    
+    for (let y = 0; y < m.length; y++) {
+        let row = [];
+        for (let x = 0; x < 16; x++) {
+            let c = m[y][x];
+            if (c === 'C') { player = new Player(x*TILE, y*TILE); row.push(' '); }
+            else if (['1','2','3','4'].includes(c)) { enemies.push(new Enemy(x*TILE, y*TILE, c)); row.push(' '); }
+            else if (c === '[' || c === ']') { doors.push(new Door(x, y, c === '[' ? 'LEFT' : 'RIGHT')); row.push(' '); }
+            else if (c === '^') { tacks.push({tx: x, ty: y}); row.push(' '); }
+            else if (c === 'F') { fruitData.tx = x; fruitData.ty = y; row.push(' '); }
+            else row.push(c);
+        }
+        mapData.push(row);
+    }
+    gameState = 'PLAY';
+}
+
+function retryStage() {
+    let m = STAGES[currentStage % STAGES.length];
+    for (let y = 0; y < m.length; y++) {
+        for (let x = 0; x < 16; x++) {
+            if (m[y][x] === 'C') {
+                player.x = x * TILE; player.y = y * TILE;
+                player.state = 'WALK'; player.isJumping = false; player.vy = 0; player.vx = 0;
+            }
+        }
+    }
+    doors.forEach(d => { d.state = 0; d.trapped = []; d.trapTimer = 0; });
+    enemies.forEach(e => e.resetPos());
+    
+    tacks = [];
+    for (let y = 0; y < m.length; y++) {
+        for (let x = 0; x < 16; x++) {
+            if (m[y][x] === '^') tacks.push({tx: x, ty: y});
+        }
+    }
+    
+    fruitData.active = false; fruitData.taken = false; fruitData.timer = 500; fruitData.life = 800;
+    bgmIndex = 0; bgmEnabled = false;
+    scoreEffects = []; gameState = 'PLAY';
+}
+
+function checkClear() {
+    if (enemies.filter(e => e.alive || e.state === 'TRAPPED').length === 0) {
+        gameState = 'CLEAR'; playSound('clear');
+        setTimeout(() => loadStage(currentStage + 1, true), 3000); 
+    }
+}
+
+function playerMiss() {
+    if (gameState === 'MISS') return;
+    gameState = 'MISS'; playSound('miss'); lives--;
+    if (lives < 0) setTimeout(() => { gameState = 'OVER'; }, 1000);
+    else setTimeout(retryStage, 1500); 
+}
+
+function drawUI() {
+    ctx.fillStyle = PALETTE.B; ctx.fillRect(0, 0, 256, UI_OFFSET);
+    ctx.font = "10px monospace"; ctx.textBaseline = "top"; ctx.textAlign = "left";
+    ctx.fillStyle = PALETTE.M; ctx.fillText("SCORE", 5, 5);
+    ctx.fillStyle = PALETTE.Y; ctx.fillText(score.toString().padStart(5, '0'), 45, 5);
+    ctx.fillStyle = PALETTE.R; ctx.fillText("HI.SCORE", 95, 5);
+    ctx.fillStyle = PALETTE.Y; ctx.fillText(highScore.toString().padStart(5, '0'), 155, 5);
+    
+    for(let i=0; i<lives; i++) {
+        let lx = 180 - (i * 10);
+        ctx.fillStyle = PALETTE.W; ctx.fillRect(lx, 18, 6, 6);
+        ctx.fillStyle = PALETTE.B; ctx.fillRect(lx+1, 19, 1, 1); ctx.fillRect(lx+4, 19, 1, 1);
+    }
+    
+    ctx.fillStyle = PALETTE.G; ctx.fillText("ST:" + (currentStage + 1).toString().padStart(2, '0'), 195, 18);
+
+    ctx.fillStyle = PALETTE.W; ctx.fillRect(230, 2, 16, 14);
+    ctx.fillStyle = PALETTE.B; ctx.fillRect(231, 3, 14, 12);
+    ctx.fillStyle = PALETTE.Y; ctx.fillRect(234, 5, 3, 8); ctx.fillRect(241, 5, 3, 8);
+}
+
+function drawMap() {
+    ctx.fillStyle = PALETTE.B; ctx.fillRect(0, UI_OFFSET, 256, mapData.length * TILE);
+    for (let y = 0; y < mapData.length; y++) {
+        for (let x = 0; x < 16; x++) {
+            let t = mapData[y][x];
+            if (t === '#') {
+                ctx.drawImage(SPRITES.BRICK, x*TILE, y*TILE + UI_OFFSET);
+            } else if (t === 'H') {
+                if (y % 3 === 0) {
+                    // 床ラインのハシゴ：床ブロックを先に描き、下に続くなら下半分のハシゴを描く（途切れ＆めり込み防止）
+                    ctx.drawImage(SPRITES.BRICK, x*TILE, y*TILE + UI_OFFSET);
+                    if (y + 1 < mapData.length && mapData[y+1][x] === 'H') {
+                        ctx.drawImage(SPRITES.LADDER_BOTTOM, x*TILE, y*TILE + UI_OFFSET);
+                    }
+                } else {
+                    // 通常の空間にあるハシゴ
+                    ctx.drawImage(SPRITES.LADDER, x*TILE, y*TILE + UI_OFFSET);
+                }
+            }
+        }
+    }
+    tacks.forEach(t => {
+        ctx.drawImage(SPRITES.TACK, t.tx * TILE, t.ty * TILE + UI_OFFSET);
+    });
+    
+    if (fruitData.active) {
+        let blink = fruitData.life < 300 && Math.floor(globalTick / 10) % 2 !== 0;
+        if (!blink) {
+            let sp = fruitData.type === 0 ? SPRITES.FRUIT_1 : SPRITES.FRUIT_2;
+            ctx.drawImage(sp, fruitData.tx * TILE, fruitData.ty * TILE + UI_OFFSET);
+        }
+    }
+
+    ctx.font = "bold 10px monospace"; ctx.textAlign = "center";
+    for (let i = scoreEffects.length - 1; i >= 0; i--) {
+        let ef = scoreEffects[i];
+        ctx.fillStyle = `rgba(255, 255, 255, ${ef.life / 60})`;
+        ctx.fillText(ef.text, ef.x + 8, ef.y + UI_OFFSET);
+        ef.y -= 0.5; ef.life--;
+        if (ef.life <= 0) scoreEffects.splice(i, 1);
+    }
+    ctx.textAlign = "left";
+}
+
+function gameLoop() {
+    globalTick++;
+    if (gameState === 'PLAY') {
+        updateBGM(); 
+        
+        if (!fruitData.taken) {
+            if (!fruitData.active && fruitData.tx !== 0) {
+                fruitData.timer--;
+                if (fruitData.timer <= 0) { 
+                    fruitData.active = true; playSound('appear'); 
+                }
+            } else if (fruitData.active) {
+                fruitData.life--;
+                if (fruitData.life <= 0) { 
+                    fruitData.active = false; fruitData.tx = 0;
+                }
+            }
+        }
+    }
+
+    if (gameState === 'TITLE') {
+        ctx.fillStyle = PALETTE.B; ctx.fillRect(0, 0, 256, 336); drawUI();
+        
+        ctx.fillStyle = PALETTE.Y; ctx.font = "bold 24px monospace"; ctx.textAlign = "center";
+        ctx.fillText("DOOR DOOR", 128, 65);
+        ctx.fillStyle = PALETTE.C; ctx.font = "bold 14px monospace";
+        ctx.fillText("ULTIMATE PC-88", 128, 85);
+
+        // --- スコアシステムの描画 ---
+        ctx.fillStyle = PALETTE.W; ctx.font = "10px monospace"; ctx.textAlign = "left";
+        ctx.fillText("SCORE SYSTEM:", 40, 115);
+
+        let yBase = 132;
+        let lh = 20; 
+        
+        let sp1 = globalTick % 20 < 10 ? SPRITES.ENEMY_1_1 : SPRITES.ENEMY_1_2;
+        let sp2 = globalTick % 20 < 10 ? SPRITES.ENEMY_2_1 : SPRITES.ENEMY_2_2;
+        let sp3 = globalTick % 20 < 10 ? SPRITES.ENEMY_3_1 : SPRITES.ENEMY_3_2;
+        let sp4 = globalTick % 20 < 10 ? SPRITES.ENEMY_4_1 : SPRITES.ENEMY_4_2;
+        let fr  = globalTick % 20 < 10 ? SPRITES.FRUIT_1 : SPRITES.FRUIT_2;
+
+        ctx.drawImage(sp1, 40, yBase - 4);
+        ctx.fillStyle = PALETTE.Y;
+        ctx.fillText("1 ENEMY   =  100", 65, yBase + 4);
+
+        ctx.drawImage(sp1, 35, yBase + lh - 4);
+        ctx.drawImage(sp2, 45, yBase + lh - 4);
+        ctx.fillText("2 ENEMIES =  200", 65, yBase + lh + 4);
+
+        ctx.drawImage(sp1, 30, yBase + lh*2 - 4);
+        ctx.drawImage(sp2, 40, yBase + lh*2 - 4);
+        ctx.drawImage(sp3, 50, yBase + lh*2 - 4);
+        ctx.fillText("3 ENEMIES =  400", 70, yBase + lh*2 + 4);
+
+        ctx.drawImage(sp1, 25, yBase + lh*3 - 4);
+        ctx.drawImage(sp2, 35, yBase + lh*3 - 4);
+        ctx.drawImage(sp3, 45, yBase + lh*3 - 4);
+        ctx.drawImage(sp4, 55, yBase + lh*3 - 4);
+        ctx.fillText("4 ENEMIES =  800", 75, yBase + lh*3 + 4);
+
+        ctx.drawImage(fr, 45, yBase + lh*4 - 4);
+        ctx.fillStyle = PALETTE.R;
+        ctx.fillText("FRUIT     =  500", 75, yBase + lh*4 + 4);
+
+        ctx.fillStyle = PALETTE.G; ctx.textAlign = "left";
+        ctx.fillText("HOW TO PLAY:", 40, 245);
+        ctx.fillStyle = PALETTE.W;
+        ctx.fillText("- SWIPE TO MOVE & CLIMB", 50, 260);
+        ctx.fillText("- TAP TO JUMP / DROP", 50, 275);
+
+        ctx.fillStyle = (globalTick % 60 < 30) ? PALETTE.W : PALETTE.B; 
+        ctx.font = "bold 12px monospace"; ctx.textAlign = "center";
+        ctx.fillText("TAP TO START", 128, 305);
+        
+        if (keys.action) { keys.action = false; if(audioCtx.state === 'suspended') audioCtx.resume(); loadStage(0); }
+    } else {
+        if (gameState === 'PLAY') {
+            player.update(); doors.forEach(d => d.update()); enemies.forEach(e => e.update());
+        }
+        
+        drawUI(); drawMap(); doors.forEach(d => d.draw(ctx)); player.draw(ctx); enemies.forEach(e => e.draw(ctx));
+
+        if (gameState === 'CLEAR') {
+            ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 0, 256, 336);
+            ctx.fillStyle = PALETTE.Y; ctx.font = "bold 20px monospace"; ctx.textAlign = "center";
+            ctx.fillText("STAGE CLEAR!", 128, 168);
+        } else if (gameState === 'PAUSE') {
+            ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(0, 0, 256, 336);
+            ctx.fillStyle = PALETTE.Y; ctx.font = "bold 20px monospace"; ctx.textAlign = "center";
+            ctx.fillText("PAUSE", 128, 168);
+            ctx.fillStyle = PALETTE.W; ctx.font = "10px monospace";
+            ctx.fillText("Tap Pause Icon to Resume", 128, 196);
+        } else if (gameState === 'OVER') {
+            ctx.fillStyle = PALETTE.R; ctx.font = "bold 20px monospace"; ctx.textAlign = "center";
+            ctx.fillText("GAME OVER", 128, 150);
+            ctx.fillStyle = PALETTE.W; ctx.font = "bold 12px monospace";
+            
+            // リスタートテキストを「RETURN TO TITLE」に変更
+            ctx.fillText("RETURN TO TITLE", 128, 200);
+            
+            // アクションキー押下でタイトル画面へ戻るように修正
+            if (keys.action) { 
+                keys.action = false; 
+                gameState = 'TITLE';
+                bgmEnabled = false;
+            }
+        }
+    }
+    
+    ctx.textAlign = "left"; 
+    requestAnimationFrame(gameLoop);
+}
+
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
+
+
